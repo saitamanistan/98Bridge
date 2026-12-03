@@ -13,7 +13,8 @@ Three mount modes:
   - Flat:    entire raw image as a single DISK.IMG file
   - Sectors: each sector as an individual SECTOR_NNNN.BIN file
 
-Also includes a built-in hex viewer for sector-level inspection.
+Also includes a built-in hex viewer for sector-level inspection and
+a simple read-only file viewer for previewing individual files.
 
 The **Update** button writes any modifications made through the file
 manager back into the disk image (overwrite or save-as).
@@ -44,6 +45,7 @@ from disk_image import (
     _write_fdi, _write_hdi, _write_d88,
 )
 from hex_viewer import HexViewerPanel
+from file_viewer import FileViewerDialog
 from mount_backend import (
     MountManager, is_windows,
     open_in_file_manager,
@@ -944,10 +946,15 @@ class PC98MountFrame(wx.Frame):
         sizer.Add(self.info_label, 0, wx.EXPAND | wx.BOTTOM, 4)
 
         btn_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        btn_view = wx.Button(page, label="View File\u2026")
+        btn_view.SetToolTip(
+            "Preview the selected file without extracting it")
+        btn_view.Bind(wx.EVT_BUTTON, self._on_view_file)
         btn_ext = wx.Button(page, label="Extract File\u2026")
         btn_ext.Bind(wx.EVT_BUTTON, self._on_extract_file)
         btn_ext_all = wx.Button(page, label="Extract All\u2026")
         btn_ext_all.Bind(wx.EVT_BUTTON, self._on_extract_all)
+        btn_sizer.Add(btn_view, 0, wx.RIGHT, 4)
         btn_sizer.Add(btn_ext, 0, wx.RIGHT, 4)
         btn_sizer.Add(btn_ext_all, 0)
         sizer.Add(btn_sizer, 0, wx.BOTTOM, 4)
@@ -961,6 +968,8 @@ class PC98MountFrame(wx.Frame):
         self.file_tree.AppendColumn("Modified", width=140)
         self.file_tree.AppendColumn("Attr", width=50,
                                      align=wx.ALIGN_CENTER)
+        self.file_tree.Bind(dv.EVT_TREELIST_ITEM_ACTIVATED,
+                            self._on_view_file)
         sizer.Add(self.file_tree, 1, wx.EXPAND)
 
         page.SetSizer(sizer)
@@ -1765,6 +1774,36 @@ class PC98MountFrame(wx.Frame):
             open_in_file_manager(mount_obj.mount_point)
         else:
             self._set_status("Mount not found")
+
+    # ── File viewing ─────────────────────────────────────────────────
+
+    def _on_view_file(self, event):
+        item = self.file_tree.GetSelection()
+        if not item.IsOk():
+            wx.MessageBox("Select a file in the tree.",
+                          "No Selection", wx.OK | wx.ICON_INFORMATION)
+            return
+
+        data = self.file_tree.GetItemData(item)
+        if data is None:
+            return
+        info, path, entry = data
+
+        if entry.is_directory:
+            # Directories cannot be viewed; on double-click the
+            # tree's own expand/collapse handling applies instead.
+            return
+
+        try:
+            file_data = info.fs.read_file(entry)
+        except Exception as e:
+            wx.MessageBox(f"Could not read file:\n{e}",
+                          "Error", wx.OK | wx.ICON_ERROR)
+            return
+
+        dlg = FileViewerDialog(self, entry.display_name, file_data)
+        dlg.ShowModal()
+        dlg.Destroy()
 
     # ── File extraction ──────────────────────────────────────────────
 
